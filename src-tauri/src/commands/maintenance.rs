@@ -201,4 +201,34 @@ mod tests {
         );
         assert!(!left.contains(&gone.to_string_lossy().to_string()));
     }
+
+    /// 이슈 #54: 다른 PC 에서 가져온 색인은 경로를 다시 잡기 전까지 옛 감시 폴더(`Z:\…`·UNC·
+    /// 다른 마운트)가 안 보인다. 시작 때 도는 정리가 이 기록을 지우면 색인을 통째로 잃는다.
+    #[test]
+    fn prune_keeps_restored_index_with_invisible_roots() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db_path = tmp.path().join("restored.db");
+        db::init_database(&db_path).unwrap();
+        let missing_posix = tmp.path().join("no-such-mount").join("docs");
+        let roots = [
+            r"Q:\NAS\문서".to_string(),
+            r"\\no-such-nas-54\share\docs".to_string(),
+            missing_posix.to_string_lossy().to_string(),
+        ];
+
+        let conn = db::get_connection(&db_path).unwrap();
+        let mut files = Vec::new();
+        for (i, root) in roots.iter().enumerate() {
+            db::add_watched_folder(&conn, root).unwrap();
+            let sep = if root.contains('\\') { '\\' } else { '/' };
+            let p = format!("{root}{sep}sub{sep}{i}.hwpx");
+            db::insert_file_metadata_only(&conn, &p, "n", "hwpx", 1, 1).unwrap();
+            files.push(p);
+        }
+        drop(conn);
+
+        let r = prune_missing_files_impl(&db_path, None).unwrap();
+        assert_eq!(r.total_checked, 3);
+        assert_eq!(r.pruned, 0, "안 보이는 감시 폴더의 기록이 지워졌다");
+    }
 }

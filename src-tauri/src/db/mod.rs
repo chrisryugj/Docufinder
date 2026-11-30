@@ -1,3 +1,4 @@
+pub mod index_backup;
 pub mod migration;
 pub mod pool;
 

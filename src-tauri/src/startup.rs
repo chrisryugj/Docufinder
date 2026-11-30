@@ -417,6 +417,17 @@ fn push_startup_warning(app: &tauri::AppHandle, message: String) {
     let _ = app.emit("db-integrity-warning", message);
 }
 
+/// 설정에서 준비해 둔 색인 복원(이슈 #54)을 적용한다. DB 풀·벡터 인덱스가 아무것도 열기 전에
+/// 불러야 한다. 실패하면 이전 색인으로 되돌린 뒤 시작 경고로 알린다.
+pub(crate) fn apply_pending_index_restore(app: &tauri::App, container: &AppContainer) {
+    let Some(data_dir) = container.db_path.parent() else {
+        return;
+    };
+    if let Err(e) = db::index_backup::apply_staged_restore(data_dir) {
+        push_startup_warning(app.handle(), e);
+    }
+}
+
 // DB 무결성 검사 — 대용량 DB에서 수십 초 걸릴 수 있어 백그라운드로 실행.
 // 시작 시간을 차단하지 않고, 문제 감지 시 프론트엔드에 경고한다.
 pub(crate) fn spawn_db_integrity_check(app: &tauri::App, container: &AppContainer) {

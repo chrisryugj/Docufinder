@@ -101,6 +101,27 @@ pub fn reconcile_with_canonical(
         variants.len()
     );
 
+    let (moved, merged) = rewrite_folder_prefixes(conn, &variants, &canonical_str, vector_index)?;
+    tracing::info!(
+        "경로 표현 수렴 완료: 이관 {}건, 중복 병합 {}건",
+        moved,
+        merged
+    );
+    Ok(())
+}
+
+/// 폴더 프리픽스 재작성 코어 — 표현 수렴(`reconcile_with_canonical`)과 감시 폴더 경로 변경
+/// (`path_repoint`)이 같이 쓴다.
+///
+/// `variants`(옛 폴더 경로, 원문) 아래 files 행을 `canonical_str` 아래로 옮기고 bookmarks·
+/// file_tags·watched_folders 를 함께 고친다. chunks 는 file_id 로 연결되므로 재파싱·재임베딩이
+/// 없다. 한 트랜잭션으로 묶어 실패하면 전부 되돌린다. `(이관, 중복 병합)` 건수를 돌려준다.
+pub(crate) fn rewrite_folder_prefixes(
+    conn: &Connection,
+    variants: &[String],
+    canonical_str: &str,
+    vector_index: Option<&VectorIndex>,
+) -> rusqlite::Result<(usize, usize)> {
     conn.execute_batch("BEGIN IMMEDIATE")?;
     let result = (|| -> rusqlite::Result<(usize, usize)> {
         let mut moved = 0usize;
@@ -111,7 +132,7 @@ pub fn reconcile_with_canonical(
         // `Z:\docsa.txt`/`C:\\a.txt` 류 조인 오염을 막는다.
         let canonical_stem = canonical_str.trim_end_matches(['\\', '/']);
 
-        for variant in &variants {
+        for variant in variants {
             // 1. files: 변형 프리픽스 rows 수집. 변형은 원문이라 구분자가 혼합될 수
             //    있으므로 win/unix 양 형태를 만들어 exact + LIKE 네 arm으로 건다.
             //    (두 형태는 바이트 길이가 같아 suffix 슬라이스에 안전)
@@ -154,8 +175,12 @@ pub fn reconcile_with_canonical(
                 // Windows 표현(canonical에 `\` 포함)이면 suffix의 `/`도 `\`로 통일
                 // (Windows 파일명엔 `/`가 올 수 없어 안전). POSIX면 원문 유지 —
                 // `\`는 macOS에서 파일명 문자일 수 있어 치환 금지.
+                // 옛 경로가 Windows 표현이고 새 경로가 POSIX 면(Windows 에서 만든 색인을 macOS 로
+                // 옮긴 경우) `\`→`/`. Windows 파일명엔 `\`가 올 수 없어 이때만은 안전하다.
                 let suffix = if canonical_str.contains('\\') {
                     suffix_raw.replace('/', "\\")
+                } else if looks_like_windows_path(variant) {
+                    suffix_raw.replace('\\', "/")
                 } else {
                     suffix_raw.to_string()
                 };
@@ -168,12 +193,10 @@ pub fn reconcile_with_canonical(
                 }
 
                 // 충돌: canonical 표현으로 이미 인덱싱된 같은 파일이 있는 경우
+                // 행마다 도는 문장은 prepare_cached — 감시 폴더 경로 변경은 수십만 행을 한 번에 옮긴다.
                 let existing: Option<(i64, Option<i64>)> = conn
-                    .query_row(
-                        "SELECT id, fts_indexed_at FROM files WHERE path = ?",
-                        params![new_path],
-                        |row| Ok((row.get(0)?, row.get(1)?)),
-                    )
+                    .prepare_cached("SELECT id, fts_indexed_at FROM files WHERE path = ?")?
+                    .query_row(params![new_path], |row| Ok((row.get(0)?, row.get(1)?)))
                     .optional()?;
 
                 if let Some((existing_id, existing_fts_at)) = existing {
@@ -182,26 +205,23 @@ pub fn reconcile_with_canonical(
                     let loser_id = if keep_old { existing_id } else { file_id };
                     delete_file_by_id_no_tx(conn, loser_id, vector_index)?;
                     if keep_old {
-                        conn.execute(
-                            "UPDATE files SET path = ? WHERE id = ?",
-                            params![new_path, file_id],
-                        )?;
+                        conn.prepare_cached("UPDATE files SET path = ? WHERE id = ?")?
+                            .execute(params![new_path, file_id])?;
                     }
                     merged += 1;
                 } else {
-                    conn.execute(
-                        "UPDATE files SET path = ? WHERE id = ?",
-                        params![new_path, file_id],
-                    )?;
+                    conn.prepare_cached("UPDATE files SET path = ? WHERE id = ?")?
+                        .execute(params![new_path, file_id])?;
                     moved += 1;
                 }
 
                 // 경로 문자열을 참조하는 부속 테이블 — 충돌은 무시 가능(UNIQUE 없음)
-                for (table, col) in [("bookmarks", "file_path"), ("file_tags", "file_path")] {
-                    let _ = conn.execute(
-                        &format!("UPDATE {table} SET {col} = ?1 WHERE {col} = ?2"),
-                        params![new_path, old_path],
-                    );
+                for table in ["bookmarks", "file_tags"] {
+                    let _ = conn
+                        .prepare_cached(&format!(
+                            "UPDATE {table} SET file_path = ?1 WHERE file_path = ?2"
+                        ))
+                        .and_then(|mut stmt| stmt.execute(params![new_path, old_path]));
                 }
             }
 
@@ -230,20 +250,25 @@ pub fn reconcile_with_canonical(
     })();
 
     match result {
-        Ok((moved, merged)) => {
+        Ok(counts) => {
             conn.execute_batch("COMMIT")?;
-            tracing::info!(
-                "경로 표현 수렴 완료: 이관 {}건, 중복 병합 {}건",
-                moved,
-                merged
-            );
-            Ok(())
+            Ok(counts)
         }
         Err(e) => {
             let _ = conn.execute_batch("ROLLBACK");
             Err(e)
         }
     }
+}
+
+/// `C:\…`·`C:/…`·`\\srv\…` 처럼 Windows 절대 경로 표현인가.
+fn looks_like_windows_path(s: &str) -> bool {
+    let b = s.as_bytes();
+    s.starts_with("\\\\")
+        || (b.len() >= 3
+            && b[0].is_ascii_alphabetic()
+            && b[1] == b':'
+            && (b[2] == b'\\' || b[2] == b'/'))
 }
 
 /// 표현 비교/재작성용 구분자 통일 (`/` → `\`). 내용은 바꾸지 않는다.

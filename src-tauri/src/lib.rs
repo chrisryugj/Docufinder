@@ -490,6 +490,8 @@ pub fn run() {
 
             // Initialize database with AppContainer
             let container = AppContainer::new(&app_data_dir);
+            // 이슈 #54: 설정에서 준비해 둔 색인 복원을 DB·벡터를 열기 전에 적용한다.
+            startup::apply_pending_index_restore(app, &container);
             db::init_database(&container.db_path)
                 .map_err(|e| format!("Failed to initialize database: {}", e))?;
 
@@ -729,6 +731,12 @@ pub fn run() {
             commands::index::start_indexing_batch,
             commands::index::get_indexing_batch,
             commands::index::cancel_indexing_batch,
+            commands::index::backup_index,
+            commands::index::stage_index_restore,
+            commands::index::get_pending_index_restore,
+            commands::index::cancel_index_restore,
+            commands::index::quit_app,
+            commands::index::repoint_folder,
             commands::settings::get_settings,
             commands::settings::update_settings,
             commands::settings::count_ocr_reindex_candidates,

@@ -6,6 +6,7 @@ import { Dropdown } from "../../ui/Dropdown";
 import { Modal } from "../../ui/Modal";
 import { SettingsToggle } from "../SettingsToggle";
 import { ShortcutField } from "../ShortcutField";
+import { IndexBackupSection } from "../IndexBackupSection";
 import type { Settings } from "../../../types/settings";
 import { getErrorMessage } from "../../../types/error";
 import type { TabProps } from "./types";
@@ -214,6 +215,9 @@ export function SystemTab({ settings, onChange, setError, onClose, onClearData, 
           )}
         </div>
       </div>
+
+      {/* 색인 백업·복원·폴더 경로 바꾸기 (#54) */}
+      <IndexBackupSection setError={setError} />
 
       {onAutoIndexAllDrives && HAS_DRIVES && (
         <div className="flex items-center justify-between">

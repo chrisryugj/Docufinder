@@ -2,12 +2,14 @@
 //!
 //! Tauri commands that delegate to IndexService and FolderService.
 
+mod backup;
 mod batch;
 mod data;
 mod file;
 mod folder;
 mod init;
 
+pub use backup::*;
 pub use batch::*;
 pub use data::*;
 pub use file::*;

@@ -5,6 +5,7 @@ pub mod gitignore_matcher;
 pub mod lineage;
 pub mod manager;
 pub mod path_reconcile;
+pub mod path_repoint;
 pub mod periodic_sync;
 pub mod pipeline;
 pub mod sync;

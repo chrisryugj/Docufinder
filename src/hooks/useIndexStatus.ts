@@ -219,6 +219,16 @@ export function useIndexStatus(): UseIndexStatusReturn {
     return () => { if (unlisten) unlisten(); };
   }, [refreshStatus]);
 
+  // 감시 폴더 경로 변경(설정 > 폴더 경로 바꾸기, 이슈 #54) 뒤 사이드바 목록 갱신
+  useEffect(() => {
+    let unlisten: UnlistenFn | null = null;
+    let cancelled = false;
+    listen("folders-changed", () => { refreshStatus(); })
+      .then((fn) => { if (cancelled) fn(); else unlisten = fn; })
+      .catch(() => {});
+    return () => { cancelled = true; unlisten?.(); };
+  }, [refreshStatus]);
+
   // 초기 로드
   useEffect(() => {
     refreshStatus();
