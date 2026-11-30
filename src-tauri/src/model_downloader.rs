@@ -706,7 +706,10 @@ fn download_onnx_runtime(dest_dir: &Path) -> Result<(), String> {
     let _ = fs::remove_file(&temp_path);
 
     if !dll_found {
-        return Err(format!("nupkg 에서 {} 를 찾을 수 없습니다", ONNX_RUNTIME_DLL_ENTRY));
+        return Err(format!(
+            "nupkg 에서 {} 를 찾을 수 없습니다",
+            ONNX_RUNTIME_DLL_ENTRY
+        ));
     }
 
     // 추출된 DLL 무결성 검증 — ZIP 해시만 믿으면 추출 과정의 손상/중간 변조를 못 잡는다.
