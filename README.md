@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://github.com/chrisryugj/Docufinder/releases"><img src="https://img.shields.io/badge/Windows-x64-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows" /></a>
   &nbsp;
-  <a href="https://github.com/chrisryugj/Docufinder/releases"><img src="https://img.shields.io/badge/macOS-Apple%20Silicon-000000?style=for-the-badge&logo=apple&logoColor=white" alt="Download for macOS" /></a>
+  <a href="https://github.com/chrisryugj/Docufinder/releases"><img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-000000?style=for-the-badge&logo=apple&logoColor=white" alt="Download for macOS" /></a>
 </p>
 
 <p align="center">
@@ -188,12 +188,17 @@ Everything처럼 파일명 일부만 입력하면 인메모리 캐시에서 **�
 
 </details>
 
-### macOS (Apple Silicon)
+### macOS (Apple Silicon · Intel)
 
-[Releases](https://github.com/chrisryugj/Docufinder/releases) 페이지에서 `.dmg` 파일을 받아 실행.
+[Releases](https://github.com/chrisryugj/Docufinder/releases) 페이지에서 내 맥에 맞는 `.dmg` 파일을 받아 실행.
 
-- **macOS 11 (Big Sur) 이상** · Apple Silicon (M1/M2/M3) 전용
-- Intel Mac 미지원 (필요 시 [Issues](https://github.com/chrisryugj/Docufinder/issues)에 요청)
+| 내 맥 | 받을 파일 |
+|-------|-----------|
+| Apple Silicon (M1 이후) | `Anything_<버전>_aarch64.dmg` |
+| Intel 맥 (v3.8.18+) | `Anything_<버전>_x64.dmg` |
+
+- **macOS 11 (Big Sur) 이상**. OCR·의미 검색에 쓰는 ONNX Runtime 은 **macOS 13.4 이상**이 필요합니다
+- Intel 맥 판에는 kordoc 수식 OCR 이 빠집니다(필요한 실행 파일이 Intel 맥용으로 나오지 않음). 문서 OCR·검색은 같습니다
 - RAM 8GB 이상 권장 · 디스크 여유 1GB 이상
 - **자동 업데이트 미지원** — 새 버전은 수동 다운로드
 
@@ -338,6 +343,7 @@ pnpm run tauri:build:lite  # 내부망 전용 Lite 빌드 (docs/LITE-BUILD.md)
 pnpm run setup-mac-resources  # node + kordoc + ONNX/pdfium dylib 채우기 (첫 빌드 시)
 pnpm run tauri:dev:mac
 pnpm run tauri:build:mac      # aarch64-apple-darwin (.dmg)
+# Intel 맥 판: MAC_ARCH=x64 pnpm run setup-mac-resources && pnpm exec tauri build --target x86_64-apple-darwin
 ```
 
 **릴리스**: `./scripts/release.sh X.Y.Z` — CI 와 같은 검증을 로컬에서 먼저 돌리고, 전부 통과해야만 태그를 만들어 푸시합니다.
@@ -365,6 +371,13 @@ AI 질의응답을 쓸 때만 질문과 관련된 텍스트 조각이 설정한 
 <details>
 <summary><b>인덱싱은 얼마나 걸리나요?</b></summary>
 SSD 기준 약 1,000개 문서에 2~5분. FTS 인덱싱이 먼저 완료되어 바로 검색할 수 있고, 벡터 인덱싱은 백그라운드에서 이어집니다.
+</details>
+
+<details>
+<summary><b>만들어 둔 색인을 백업하거나 다른 PC로 옮길 수 있나요? (v3.8.18+)</b></summary>
+네. <code>설정 → 시스템 → 데이터 관리</code> 에서 <b>색인 백업</b>으로 색인을 폴더에 저장하고, 다른 PC 나 다시 설치한 PC 에서 <b>색인 복원</b>으로 불러옵니다. 복원은 앱을 다시 켤 때 적용됩니다.
+드라이브 문자나 네트워크 경로가 바뀌었으면 <b>폴더 경로 바꾸기</b>로 감시 폴더를 새 경로로 옮기세요. 다시 색인하지 않고 경로만 바뀝니다.
+옮긴 뒤 파일 수정 시각이 다르게 보이는 파일만 다시 읽습니다. 일반 SMB 공유는 두 PC 에서 같은 시각으로 보여 다시 읽지 않지만, rclone 마운트는 설정에 따라 전부 다시 읽을 수 있으니 작은 폴더로 먼저 시험해 보세요. 설정(제외 폴더 등)은 백업에 들어가지 않습니다.
 </details>
 
 ---

@@ -244,7 +244,7 @@ jobs:
           $exe = "src-tauri/target/release/docufinder.exe"
           if (-not (Test-Path $exe)) { Write-Error "lite 바이너리 없음: $exe"; exit 1 }
           $text = [System.Text.Encoding]::GetEncoding(28591).GetString([System.IO.File]::ReadAllBytes($exe))
-          $patterns = @('api.telegram.org', 'huggingface.co', 'api.github.com', 'generativelanguage.googleapis.com')
+          $patterns = @('api.telegram.org', 'huggingface.co', 'api.github.com', 'generativelanguage.googleapis.com', 'api.nuget.org')
           $hits = $patterns | Where-Object { $text.Contains($_) }
           if ($hits) {
             Write-Error "lite 바이너리에서 외부 호스트 문자열 검출: $($hits -join ', ')"
@@ -263,11 +263,21 @@ jobs:
       # 고급 사용자용 수동 Fixed Runtime 배포 참고용으로 남겨둔다.
 
   publish-macos:
-    name: Build & Release (macOS arm64)
+    name: Build & Release (macOS ${{ matrix.arch }})
     needs: validate
     permissions:
       contents: write
     runs-on: macos-15  # Apple Silicon runner (macos-14 이미지는 2026-11 폐기 — "configuration not supported")
+    # 인텔 맥(#53)은 같은 Apple Silicon 러너에서 x86_64 로 교차 빌드한다. ort 는 load-dynamic 이라
+    # 링크할 네이티브 ORT 가 없고, 번들 dylib·node·pdfium 은 setup-macos-resources.sh 가 MAC_ARCH 로 고른다.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            target: aarch64-apple-darwin
+          - arch: x64
+            target: x86_64-apple-darwin
 
     steps:
       - uses: actions/checkout@v4
@@ -281,12 +291,12 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin
+          targets: ${{ matrix.target }}
 
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          key: macos-arm64
+          key: macos-${{ matrix.arch }}
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
@@ -311,10 +321,11 @@ jobs:
       - name: Bundle macOS resources (node + kordoc + ORT dylib)
         env:
           KORDOC_DIR: ${{ github.workspace }}/kordoc-src
+          MAC_ARCH: ${{ matrix.arch }}
         run: bash scripts/setup-macos-resources.sh
 
-      - name: Tauri build (aarch64-apple-darwin, ad-hoc signed)
-        run: pnpm exec tauri build --target aarch64-apple-darwin
+      - name: Tauri build (${{ matrix.target }}, ad-hoc signed)
+        run: pnpm exec tauri build --target ${{ matrix.target }}
 
       # v2.6.10: --options runtime (Hardened Runtime) 제거.
       # 배경:
@@ -335,7 +346,7 @@ jobs:
       # 이 스텝은 .app 직접 배포 대비용으로만 유지.
       - name: Re-apply ad-hoc signature (no hardened runtime)
         run: |
-          APP="src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Anything.app"
+          APP="src-tauri/target/${{ matrix.target }}/release/bundle/macos/Anything.app"
           if [ -d "$APP" ]; then
             # 1) 번들된 외부 dylib (libonnxruntime.dylib 등) 먼저 서명
             find "$APP/Contents/Resources" -name "*.dylib" -print0 2>/dev/null \
@@ -356,7 +367,7 @@ jobs:
       # "업로드되는 dmg 실물"에서 직접 확인한다 — 빌드 의도가 아니라 산출물이 증거.
       - name: Verify dmg app has no hardened runtime flag (#43)
         run: |
-          DMG=$(ls src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg 2>/dev/null | head -1)
+          DMG=$(ls src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg 2>/dev/null | head -1)
           if [ -z "$DMG" ]; then echo "no dmg to verify"; exit 1; fi
           MOUNT="$RUNNER_TEMP/dmg-verify"
           hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MOUNT"
@@ -372,7 +383,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          DMG=$(ls src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg 2>/dev/null | head -1)
+          DMG=$(ls src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg 2>/dev/null | head -1)
           if [ -z "$DMG" ]; then
             echo "no dmg artifact found"; exit 1
           fi

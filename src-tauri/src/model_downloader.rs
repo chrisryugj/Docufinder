@@ -53,7 +53,13 @@ pub fn pdfium_lib_filename() -> &'static str {
 // v1.20.1 을 쓰던 구 빌드에서 업그레이드하면 DLL 버전 불일치로 부팅 단계 panic 발생.
 // URL 갱신 시 반드시 ZIP/DLL SHA-256 을 함께 갱신해야 한다.
 #[cfg(target_os = "windows")]
-const ONNX_RUNTIME_URL: &str = "https://github.com/microsoft/onnxruntime/releases/download/v1.23.0/onnxruntime-win-x64-1.23.0.zip";
+// 2026-11-17 부터 github.com/microsoft/onnxruntime 저장소가 릴리스 첨부까지 404 라 같은 1.23.0 을
+// NuGet 공식 패키지(Microsoft.ML.OnnxRuntime)에서 받는다. nupkg 는 ZIP 이고, 그 안의
+// runtimes/win-x64/native/onnxruntime.dll 은 GitHub 릴리스 ZIP 의 DLL 과 바이트가 같다(SHA-256 동일, 2026-11-30 실측).
+const ONNX_RUNTIME_URL: &str = "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.23.0/microsoft.ml.onnxruntime.1.23.0.nupkg";
+/// nupkg 안 DLL 위치 — win-x86·win-arm64 DLL 도 같은 이름이라 경로 전체로 고른다
+#[cfg(target_os = "windows")]
+const ONNX_RUNTIME_DLL_ENTRY: &str = "runtimes/win-x64/native/onnxruntime.dll";
 // KoSimCSE-roberta-multitask (HuggingFace) — INT8 동적 양자화 모델
 const KOSIMCSE_MODEL_URL: &str =
     "https://huggingface.co/chrisryugj/kosimcse-roberta-multitask-onnx/resolve/main/model_int8.onnx";
@@ -80,10 +86,10 @@ const KOSIMCSE_MODEL_DATA_SHA256: &str =
     "98691c75a2129885f4a9da144749d0a97c36d2c7a0d425559463046eadb2de9f";
 const KOSIMCSE_TOKENIZER_SHA256: &str =
     "d607daae73f6a05440b09833097b34c3f6eea3a53d6ab010a6c0c07081f0a5ab";
-// ONNX Runtime ZIP SHA-256 (v1.23.0 win-x64, Microsoft 공식 릴리스 78,078,377 바이트)
+// ONNX Runtime nupkg SHA-256 (Microsoft.ML.OnnxRuntime 1.23.0, nuget.org 122,633,649 바이트)
 #[cfg(target_os = "windows")]
 const ONNX_RUNTIME_ZIP_SHA256: &str =
-    "72c23470310ec79a7d42d27fe9d257e6c98540c73fa5a1db1f67f538c6c16f2f";
+    "cadbf21358de4b6002eddce08329465071271d52bb1483779f6f09670af281fc";
 
 // 추출된 onnxruntime.dll SHA-256 (v1.23.0 win-x64, 14,197,760 바이트, 빌드 1.23.20250925.2.be835ef)
 // ZIP 해시만 검증하면 추출 중 손상/다른 소스 교체를 못 잡으므로 DLL 본체도 검증한다.
@@ -649,7 +655,7 @@ fn download_onnx_runtime(dest_dir: &Path) -> Result<(), String> {
         .map_err(|e| format!("ONNX Runtime 다운로드 실패: {}", e))?;
 
     // 임시 파일에 저장
-    let temp_path = dest_dir.join("onnxruntime_temp.zip");
+    let temp_path = dest_dir.join("onnxruntime_temp.nupkg");
     {
         let mut file =
             File::create(&temp_path).map_err(|e| format!("임시 파일 생성 실패: {}", e))?;
@@ -683,8 +689,7 @@ fn download_onnx_runtime(dest_dir: &Path) -> Result<(), String> {
             .by_index(i)
             .map_err(|e| format!("ZIP 엔트리 읽기 실패: {}", e))?;
 
-        let name = file.name().to_string();
-        if name.ends_with(dll_name) {
+        if file.name() == ONNX_RUNTIME_DLL_ENTRY {
             let dest_path = dest_dir.join(dll_name);
             let mut dest_file =
                 File::create(&dest_path).map_err(|e| format!("DLL 파일 생성 실패: {}", e))?;
@@ -701,7 +706,7 @@ fn download_onnx_runtime(dest_dir: &Path) -> Result<(), String> {
     let _ = fs::remove_file(&temp_path);
 
     if !dll_found {
-        return Err("ZIP에서 onnxruntime.dll을 찾을 수 없습니다".to_string());
+        return Err(format!("nupkg 에서 {} 를 찾을 수 없습니다", ONNX_RUNTIME_DLL_ENTRY));
     }
 
     // 추출된 DLL 무결성 검증 — ZIP 해시만 믿으면 추출 과정의 손상/중간 변조를 못 잡는다.

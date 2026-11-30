@@ -10,8 +10,12 @@ $EMBED_MODEL_SHA256 = "877e43d3f3a2ee09a58c08a0d1720f99b3496962e92569c5846299f86
 $EMBED_TOKENIZER_URL = "https://huggingface.co/chrisryugj/kosimcse-roberta-multitask-onnx/resolve/main/tokenizer.json"
 
 # === ONNX Runtime ===
-$ONNX_RUNTIME_URL = "https://github.com/microsoft/onnxruntime/releases/download/v1.20.1/onnxruntime-win-x64-1.20.1.zip"
-$ONNX_RUNTIME_SHA256 = "78d447051e48bd2e1e778bba378bec4ece11191c9e538cf7b2c4a4565e8f5581"
+# github.com/microsoft/onnxruntime is 404 since 2026-11-17 (release assets included).
+# Same 1.23.0 build from the official NuGet package; the nupkg is a zip and its
+# runtimes/win-x64/native/onnxruntime.dll is byte-identical to the GitHub release DLL.
+$ONNX_RUNTIME_URL = "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.23.0/microsoft.ml.onnxruntime.1.23.0.nupkg"
+$ONNX_RUNTIME_SHA256 = "cadbf21358de4b6002eddce08329465071271d52bb1483779f6f09670af281fc"
+$ONNX_RUNTIME_DLL_SHA256 = "b4b7f9aed3cf6b04000f595bddcbdf12e87214bc401d1b81beadae3dbf28d2bd"
 
 # Create models directory
 if (-not (Test-Path $EMBED_MODEL_DIR)) {
@@ -25,7 +29,7 @@ Write-Host ""
 $onnxDll = Join-Path $EMBED_MODEL_DIR "onnxruntime.dll"
 if (-not (Test-Path $onnxDll)) {
     Write-Host "[1/3] Downloading ONNX Runtime..." -ForegroundColor Yellow
-    $zipPath = Join-Path $env:TEMP "onnxruntime.zip"
+    $zipPath = Join-Path $env:TEMP "onnxruntime.zip"  # nupkg saved as .zip so Expand-Archive accepts it
     Invoke-WebRequest -Uri $ONNX_RUNTIME_URL -OutFile $zipPath
 
     # SHA-256 verification (if hash is configured)
@@ -44,8 +48,13 @@ if (-not (Test-Path $onnxDll)) {
     $extractPath = Join-Path $env:TEMP "onnxruntime"
     Expand-Archive -Path $zipPath -DestinationPath $extractPath -Force
 
-    $dllSource = Get-ChildItem -Path $extractPath -Recurse -Filter "onnxruntime.dll" | Select-Object -First 1
-    Copy-Item $dllSource.FullName -Destination $onnxDll
+    # win-x86 / win-arm64 DLLs share the file name; take the x64 one by path
+    $dllSource = Join-Path $extractPath "runtimes\win-x64\native\onnxruntime.dll"
+    $dllHash = (Get-FileHash -Path $dllSource -Algorithm SHA256).Hash.ToLower()
+    if ($dllHash -ne $ONNX_RUNTIME_DLL_SHA256) {
+        throw "onnxruntime.dll SHA-256 verification failed! Expected: $ONNX_RUNTIME_DLL_SHA256, Actual: $dllHash"
+    }
+    Copy-Item $dllSource -Destination $onnxDll
 
     Remove-Item $zipPath -Force
     Remove-Item $extractPath -Recurse -Force
