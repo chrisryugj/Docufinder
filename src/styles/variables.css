@@ -68,7 +68,7 @@
   --color-text-primary: #1C1917;
   --color-text-secondary: #44403C;
   /* 보조 글자도 WCAG AA(4.5:1)를 넘긴다: muted 4.9:1, tertiary 4.6:1 (bg-primary 기준) */
-  --color-text-muted: #736C66;
+  --color-text-muted: #706963;
   --color-text-tertiary: #78716C;
   --color-text-inverse: #FAFAF9;
 
@@ -144,9 +144,9 @@
   /* File Type Colors */
   --color-file-hwpx: #7C3AED;
   --color-file-docx: #2563EB;
-  --color-file-pptx: #D97706;
-  --color-file-xlsx: #16A34A;
-  --color-file-pdf: #DC2626;
+  --color-file-pptx: #9B4C00;
+  --color-file-xlsx: #14723C;
+  --color-file-pdf: #BD1C1C;
   --color-file-txt: #57534E;
 
   /* File Type Backgrounds */

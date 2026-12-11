@@ -84,7 +84,8 @@ export function FilenameColumnHeader({
           backgroundColor: "var(--color-bg-primary)",
           borderBottom: "1px solid var(--color-border)",
         }}
-        role="row"
+        role="group"
+        data-filename-header
         aria-label="파일명 결과 컬럼 (우클릭: 컬럼 설정)"
         onContextMenu={openMenu}
       >

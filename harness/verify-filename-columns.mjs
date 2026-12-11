@@ -29,7 +29,7 @@ const setStage = async (px) => {
 /** 헤더가 렌더한 grid-template-columns 실효값(px 목록) */
 const trackSizes = () =>
   page.evaluate(() =>
-    getComputedStyle(document.querySelector('[role="row"]'))
+    getComputedStyle(document.querySelector('[data-filename-header]'))
       .gridTemplateColumns.split(" ")
       .map((v) => Math.round(parseFloat(v)))
   );
@@ -92,7 +92,7 @@ await assertNoOverlap("한계 밑(420px) 행0", 0, { checkSpill: false });
 await assertNoOverlap("한계 밑(420px) 행1", 1, { checkSpill: false });
 {
   const clip = await page.evaluate(() => {
-    const wrapper = document.querySelector('[role="row"]').parentElement;
+    const wrapper = document.querySelector('[data-filename-header]').parentElement;
     return getComputedStyle(wrapper).overflowX;
   });
   t("한계 밑(420px): 래퍼 overflow-x=clip (트랙 오버플로 페인팅 차단)", clip === "clip", `overflow-x=${clip}`);
@@ -115,7 +115,7 @@ t("재확대(1000px): 영속 폭 미오염",
 {
   await setStage(1200); // 1000px에선 예산 clamp(max 282)에 걸려 +60 드래그이 안 들어간다
   // 이름 컬럼 경계를 +60px 드래그
-  const sep = page.locator('[role="row"] [role="separator"]').first();
+  const sep = page.locator('[data-filename-header] [role="separator"]').first();
   const box = await sep.boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();

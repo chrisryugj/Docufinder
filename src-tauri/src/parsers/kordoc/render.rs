@@ -159,7 +159,7 @@ fn spawn_render_worker() -> Result<RenderWorker, ParseError> {
     let cli_path = find_kordoc_cli()
         .ok_or_else(|| ParseError::ParseError("kordoc CLI를 찾을 수 없습니다".to_string()))?;
 
-    let mut cmd = std::process::Command::new(node);
+    let mut cmd = super::process::node_command(node);
     cmd.arg(cli_path.to_string_lossy().as_ref())
         .arg("render-worker")
         .stdin(Stdio::piped())

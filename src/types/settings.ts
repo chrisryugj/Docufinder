@@ -63,7 +63,7 @@ export interface Settings {
   group_versions: boolean;
   /** 자동 동기화 주기 (분). 0 = 끄기, 기본 10분. watcher 이벤트 누락 보완. */
   auto_sync_interval_minutes: number;
-  /** 오류 자동 리포트 (Telegram). 파일 경로는 익명화, 문서 내용은 전송하지 않음. */
+  /** 오류 자동 리포트 (Telegram). 파일 경로와 원문은 전송하지 않음. */
   error_reporting_enabled: boolean;
   /**
    * PDF 수식 OCR 활성화 (기본 false). 토글 켜면 첫 사용 시 ~155MB 모델 자동 다운로드.

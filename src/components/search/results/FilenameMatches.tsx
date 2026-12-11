@@ -189,7 +189,7 @@ const FilenameResultItem = memo(function FilenameResultItem({
     <div
       className="flex items-center gap-3 px-3 py-2 rounded-lg cursor-pointer transition-colors hover:bg-[var(--color-bg-tertiary)]"
       style={{ backgroundColor: "var(--color-bg-secondary)" }}
-      role="button"
+      role="group"
       tabIndex={0}
       aria-label={`${result.file_name} 열기`}
       onClick={() => {

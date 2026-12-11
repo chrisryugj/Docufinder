@@ -33,7 +33,7 @@ export function PathBreadcrumb({
     return (
       <button
         onClick={(e) => { e.stopPropagation(); onOpenFolder?.(filePath); }}
-        className="text-xs truncate flex-1 min-w-0 text-left px-0.5 py-0.5 rounded transition-colors hover:underline clr-muted hover-accent-text"
+        className="text-xs truncate flex-1 min-w-0 text-left px-0.5 py-0.5 min-h-6 min-w-6 rounded transition-colors hover:underline clr-muted hover-accent-text"
         title={`${cleanFull}\n클릭: 파일 위치 열기`}
       >
         {formatPathTail(folderPath)}
@@ -50,7 +50,7 @@ export function PathBreadcrumb({
             {seg.fullPath ? (
               <button
                 onClick={(e) => { e.stopPropagation(); onOpenFolder?.(reveal ? filePath : seg.fullPath); }}
-                className="text-xs px-0.5 py-0.5 rounded transition-colors hover:underline clr-muted hover-accent-text"
+                className="text-xs px-0.5 py-0.5 min-h-6 min-w-6 rounded transition-colors hover:underline clr-muted hover-accent-text"
                 title={reveal ? `파일 위치 열기 (${FILE_MANAGER_NAME}에서 파일 선택)` : `${seg.fullPath} 열기`}
               >
                 {seg.label}

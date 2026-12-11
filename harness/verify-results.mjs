@@ -49,10 +49,22 @@ const filename0 = page.locator('#search-result-0 [draggable="true"]');
   t("C2 두번클릭모드: 파일명 두 번 클릭 → 열기 1회", count(c, "open") === 1, JSON.stringify(c.filter((x) => x.type === "open")));
 }
 
+{
+  await reset();
+  const preview = page.locator('#search-result-0 [role="button"][aria-expanded]');
+  await preview.focus();
+  await page.keyboard.press("Enter");
+  await page.waitForSelector('#search-result-0 [aria-expanded="true"]');
+  t("미리보기에서 Enter로 펼치기", await preview.getAttribute("aria-expanded") === "true");
+  await page.keyboard.press("Space");
+  await page.waitForSelector('#search-result-0 [aria-expanded="false"]');
+  t("Space로 접고 외부 열기 없음", await preview.getAttribute("aria-expanded") === "false" && count(await calls(), "open") === 0);
+}
+
 // C3: 스니펫(펼침 토글, role=button) 두 번 클릭 → 열기 없음 (토글 요소 제외 규칙)
 {
   await reset();
-  await page.locator('#search-result-0 [role="button"][aria-label*="미리보기"]').dblclick();
+  await page.locator('#search-result-0 [role="button"][aria-expanded]').dblclick();
   await page.waitForTimeout(100);
   const c = await calls();
   t("C3 스니펫 두 번 클릭 → 열기 없음", count(c, "open") === 0, JSON.stringify(c.filter((x) => x.type === "open")));
@@ -128,7 +140,7 @@ const filename0 = page.locator('#search-result-0 [draggable="true"]');
 }
 
 // ─── 파일명 매치 섹션 ───────────────────────────────────
-const filenameItem = page.locator('div[role="button"]', { hasText: "예산안.xlsx" }).first();
+const filenameItem = page.locator('div[role="group"]', { hasText: "예산안.xlsx" }).first();
 // 클릭 표적은 파일명 텍스트로 고정 — 브레드크럼 줄이 생겨 행 중심점이 세그먼트 버튼에 걸릴 수 있음
 const filenameTitle = filenameItem.locator("div.font-medium");
 
@@ -219,18 +231,19 @@ const filenameTitle = filenameItem.locator("div.font-medium");
 {
   const step = (d) => page.evaluate((x) => window.__navStep(x), d);
   const selectedIds = () =>
-    page.evaluate(() => [...document.querySelectorAll('[role="option"][aria-selected="true"]')].map((e) => e.id));
+    page.evaluate(() => [...document.querySelectorAll('[role="gridcell"][aria-selected="true"]')].map((e) => e.id));
   const activeDesc = () =>
-    page.evaluate(() => document.querySelector('[role="listbox"]')?.getAttribute("aria-activedescendant") ?? null);
+    page.evaluate(() => document.querySelector('[role="grid"]')?.getAttribute("aria-activedescendant") ?? null);
 
   await setCfg({ viewMode: "grouped" });
   await page.evaluate(() => window.__navStep(-1)); // 선택 해제 상태에서 시작
+  await page.waitForFunction(() => !document.querySelector('[role="gridcell"][aria-selected="true"]'));
   let idx = await step(1);
   await page.waitForTimeout(80);
   t("N1 그룹: 첫 ↓ → 첫 파일 대표 결과", idx === 0, `idx=${idx}`);
   let ids = await selectedIds();
   t("N1 그룹: 첫 카드에 선택 표시", ids.length === 1 && ids[0] === "grouped-search-result-0", JSON.stringify(ids));
-  t("N1 그룹: listbox 활성 항목 = 선택 카드", (await activeDesc()) === "grouped-search-result-0");
+  t("N1 그룹: grid 활성 항목 = 선택 카드", (await activeDesc()) === "grouped-search-result-0");
 
   idx = await step(1);
   await page.waitForTimeout(80);

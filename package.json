@@ -1,6 +1,6 @@
 {
   "name": "anything",
-  "version": "3.8.18",
+  "version": "3.8.19",
   "description": "로컬 문서 검색 앱 - Everything 대항마",
   "type": "module",
   "scripts": {
@@ -46,7 +46,8 @@
   "pnpm": {
     "overrides": {
       "rollup": ">=4.59.0",
-      "picomatch": ">=4.0.4"
+      "picomatch": ">=4.0.4",
+      "katex": "$katex"
     }
   },
   "dependencies": {
@@ -57,7 +58,7 @@
     "@tauri-apps/plugin-process": "^2.3.0",
     "@tauri-apps/plugin-updater": "^2.9.0",
     "clsx": "^2.1.1",
-    "katex": "^0.16.45",
+    "katex": "^0.18.2",
     "lucide-react": "^0.469.0",
     "react": "^19.2.3",
     "react-dom": "^19.2.3",

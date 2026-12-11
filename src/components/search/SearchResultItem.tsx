@@ -207,9 +207,8 @@ export const SearchResultItem = memo(function SearchResultItem({
             borderRadius: "var(--radius-md)",
           }),
         } as React.CSSProperties}
-        role="option"
+        role="gridcell"
         aria-selected={isSelected}
-        aria-label={`${result.file_name} 검색 결과`}
         tabIndex={isSelected ? 0 : -1}
         onContextMenu={handleContextMenu}
         data-context-menu
@@ -329,9 +328,8 @@ export const SearchResultItem = memo(function SearchResultItem({
           borderRadius: "var(--radius-md)",
         }),
       } as React.CSSProperties}
-      role="option"
+      role="gridcell"
       aria-selected={isSelected}
-      aria-label={`${result.file_name} 검색 결과`}
       tabIndex={isSelected ? 0 : -1}
       onContextMenu={handleContextMenu}
       onKeyDown={(e) => {
@@ -434,8 +432,15 @@ export const SearchResultItem = memo(function SearchResultItem({
         onClick={() => onToggleExpand(index)}
         aria-expanded={isExpanded}
         role="button"
-        aria-label={isExpanded ? "미리보기 접기" : "미리보기 펼치기"}
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" && e.key !== " ") return;
+          e.preventDefault();
+          e.stopPropagation();
+          onToggleExpand(index);
+        }}
       >
+        <span className="sr-only">{isExpanded ? "미리보기 접기" : "미리보기 펼치기"}</span>
         <ChevronDown
           className={`w-3 h-3 flex-shrink-0 mt-1 transition-transform duration-200 ${isExpanded ? "rotate-180" : ""}`}
           style={{ color: "var(--color-text-muted)" }}

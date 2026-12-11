@@ -440,7 +440,7 @@ export const SearchResultList = memo(function SearchResultList({
           isGroupedView ? (
             // 그룹 뷰
             <>
-              <div ref={listRef} role="listbox" aria-label="검색 결과" aria-activedescendant={selectedDomId} className={`result-list-divided ${isCompact ? "space-y-0.5" : "space-y-1.5"}`}>
+              <div ref={listRef} role="grid" aria-label="검색 결과" aria-activedescendant={selectedDomId} className={`result-list-divided ${isCompact ? "space-y-0.5" : "space-y-1.5"}`}>
                 {groupedResults.slice(0, visibleCount).map((group, index) => {
                   const flatIdx = firstIndexByPath.get(group.file_path) ?? -1;
                   const selectForPreview = () => { if (flatIdx >= 0) onSelectResult?.(flatIdx); };
@@ -452,6 +452,7 @@ export const SearchResultList = memo(function SearchResultList({
                     const result = group.chunks[0];
                     return (
                       <div
+                        role="row"
                         key={group.file_path}
                         className={index < 10 ? "stagger-item" : ""}
                         style={index < 10 ? { animationDelay: `${index * 30}ms` } : undefined}
@@ -488,6 +489,7 @@ export const SearchResultList = memo(function SearchResultList({
                   // 다중 매칭: 기존 GroupedSearchResultItem
                   return (
                     <div
+                      role="row"
                       key={group.file_path}
                       className={index < 10 ? "stagger-item" : ""}
                       style={index < 10 ? { animationDelay: `${index * 30}ms` } : undefined}
@@ -552,9 +554,10 @@ export const SearchResultList = memo(function SearchResultList({
                     resetWidths={resetWidths}
                   />
                 )}
-                <div ref={listRef} role="listbox" aria-label="검색 결과" aria-activedescendant={selectedDomId} className={`result-list-divided ${isCompact ? "space-y-0.5" : "space-y-1.5"}`}>
+                <div ref={listRef} role="grid" aria-label="검색 결과" aria-activedescendant={selectedDomId} className={`result-list-divided ${isCompact ? "space-y-0.5" : "space-y-1.5"}`}>
                 {flatResults.slice(0, visibleCount).map(({ r: result, i: index }, pos) => (
                   <div
+                    role="row"
                     key={`${result.file_path}-${result.chunk_index ?? 0}-${result.start_offset ?? index}`}
                     className={`group ${pos < 10 ? "stagger-item" : ""}`}
                     style={{
