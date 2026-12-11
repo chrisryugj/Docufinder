@@ -147,9 +147,8 @@ export const GroupedSearchResultItem = memo(function GroupedSearchResultItem({
           borderRadius: "var(--radius-md)",
         }),
       }}
-      role="option"
+      role="gridcell"
       aria-selected={isSelected}
-      aria-label={`${group.file_name} 검색 결과, ${group.total_matches}곳 일치`}
       tabIndex={isSelected ? 0 : -1}
       onContextMenu={handleContextMenu}
       data-context-menu

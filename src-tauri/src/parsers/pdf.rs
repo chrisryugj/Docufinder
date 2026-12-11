@@ -14,7 +14,7 @@ const PDF_PARSE_TIMEOUT_BASE_SECS: u64 = 5;
 /// MB당 추가 타임아웃 (초) — HDD 순차 읽기 ~100MB/s 감안, 안전 마진 포함
 const PDF_PARSE_TIMEOUT_PER_MB: f64 = 0.3;
 
-/// 페이지당 추가 타임아웃 (초) — extract_text_by_pages 는 페이지마다 get_pages 를 재실행해
+/// 페이지당 추가 타임아웃 (초) — lopdf는 페이지마다 get_pages 를 재실행해
 /// O(N²) 이므로, 고페이지 PDF 의 파싱이 크기 기반 타임아웃을 넘겨 무경고로 인덱스에서
 /// 누락되던 것을 페이지 수에 비례한 여유로 막는다 (dpdf-1). 실측 10k페이지≈12.5s 기준 마진.
 const PDF_PARSE_TIMEOUT_PER_PAGE: f64 = 0.003;
@@ -123,8 +123,35 @@ pub fn detached_thread_count() -> usize {
     DETACHED_THREAD_COUNT.load(Ordering::Relaxed)
 }
 
+/// PDF 글꼴의 CMap을 읽을 때 패닉이 발생했던 pdf-extract 경로를 대체한다.
+/// 설치된 PDFium을 먼저 사용하고, 모듈이 없거나 쪽을 읽을 수 없으면 lopdf를 쓴다.
+fn extract_pages(path: &Path) -> Result<Vec<String>, lopdf::Error> {
+    if let Some(pdfium) = bind_pdfium() {
+        if let Ok(doc) = pdfium.load_pdf_from_file(path, None) {
+            let pages = doc.pages();
+            let text = (0..pages.len())
+                .map(|i| {
+                    let page = pages.get(i)?;
+                    let text = page.text()?;
+                    Ok(text.all())
+                })
+                .collect::<Result<Vec<_>, pdfium_render::prelude::PdfiumError>>();
+            if let Ok(text) = text {
+                if !text.is_empty() {
+                    return Ok(text);
+                }
+            }
+        }
+    }
+    let doc = lopdf::Document::load(path)?;
+    doc.get_pages()
+        .keys()
+        .map(|&n| doc.extract_text(&[n]))
+        .collect()
+}
+
 /// PDF 파일 파싱
-/// pdf-extract 크레이트 사용, 페이지별 텍스트 추출
+/// 페이지별 텍스트 추출
 /// catch_unwind + 타임아웃으로 panic/hang 방어
 ///
 /// `ocr`: OCR 엔진이 있으면 스캔 페이지(텍스트 10자 미만)에서 이미지 추출 → OCR
@@ -152,19 +179,14 @@ pub fn parse(path: &Path, ocr: Option<&OcrEngine>) -> Result<ParsedDocument, Par
         )));
     }
 
-    // pdf-extract가 일부 PDF에서 내부 스레드 panic 발생 → 메인 스레드 hang
     // 별도 스레드 + 타임아웃으로 방어
     let timeout_secs = calc_timeout_secs(path);
     let path_owned = path.to_path_buf();
     let (tx, rx) = mpsc::channel();
 
-    // 페이지별 추출(extract_text_by_pages) — extract_text 는 페이지 경계 없이 전체를 하나의
-    // 문자열로 반환한다(PlainTextOutput 은 form feed 를 출력하지 않아 '\x0c' split 이 항상
-    // 1원소). 페이지 귀속(page_number)·스캔 페이지 판정·페이지별 OCR 전부 페이지 벡터가 전제.
+    // 쪽 귀속과 스캔 판정을 위해 이미지 전용 쪽도 빈 문자열로 보존한다.
     let handle = std::thread::spawn(move || {
-        let result = catch_unwind(AssertUnwindSafe(|| {
-            pdf_extract::extract_text_by_pages(&path_owned)
-        }));
+        let result = catch_unwind(AssertUnwindSafe(|| extract_pages(&path_owned)));
         let _ = tx.send(result);
     });
 

@@ -66,7 +66,7 @@ export function DiagnosticsTab({ settings, onChange, setError }: DiagnosticsTabP
         <h3 className="text-sm font-semibold mb-2" style={{ color: "var(--color-text-primary)" }}>오류 리포트</h3>
         <SettingsToggle
           label="오류 자동 전송"
-          description="앱에서 오류 발생 시 개발자에게 자동 리포트 · 파일 경로 익명화, 문서 내용/검색어 전송 안 함"
+          description="오류 종류, 앱 버전, 운영체제와 코드 위치를 개발자에게 보냅니다. 파일 경로, 검색어와 오류 원문은 보내지 않습니다."
           checked={settings.error_reporting_enabled ?? true}
           onChange={(v) => onChange("error_reporting_enabled", v)}
         />

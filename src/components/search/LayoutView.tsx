@@ -400,6 +400,7 @@ export const LayoutView = memo(function LayoutView({
         onMouseMove={onMouseMove}
         onMouseUp={endPan}
         onMouseLeave={endPan}
+        tabIndex={0}
         className="flex-1 overflow-auto px-4 py-3"
         style={{ backgroundColor: "var(--color-bg-tertiary)" }}
       >

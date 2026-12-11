@@ -455,3 +455,12 @@ fn kordoc_corpus_e2e() {
         started.elapsed().as_millis()
     );
 }
+
+#[cfg(not(feature = "online"))]
+#[test]
+fn lite_node_disables_engine_downloads() {
+    let cmd = super::process::node_command("node");
+    assert!(cmd
+        .get_envs()
+        .any(|(k, v)| k == "KORDOC_OFFLINE" && v == Some(std::ffi::OsStr::new("1"))));
+}

@@ -12,6 +12,19 @@ use tracing::{debug, warn};
 
 // ─── 내부 헬퍼 ────────────────────────────────────────
 
+/// Lite와 내부망 설정에서는 엔진의 모델 다운로드도 차단한다.
+pub(super) fn node_command(node: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    let mut cmd = std::process::Command::new(node);
+    #[cfg(feature = "online")]
+    let offline = crate::model_downloader::offline_mode();
+    #[cfg(not(feature = "online"))]
+    let offline = true;
+    if offline {
+        cmd.env("KORDOC_OFFLINE", "1");
+    }
+    cmd
+}
+
 /// node 실행 파일 탐색 (번들 node 우선 → 시스템 PATH)
 pub(super) fn which_node() -> Option<PathBuf> {
     // 1. 번들된 node
@@ -100,7 +113,7 @@ pub(super) fn run_kordoc_process(
     let node = which_node()
         .ok_or_else(|| ParseError::ParseError("Node.js가 설치되지 않았습니다".to_string()))?;
 
-    let mut cmd = std::process::Command::new(node);
+    let mut cmd = super::process::node_command(node);
     cmd.arg(cli_path.to_string_lossy().as_ref())
         .args(args)
         .stdin(Stdio::null())
@@ -294,7 +307,7 @@ pub(super) fn call_kordoc_sync(
         args.push("--formula-ocr".into());
     }
     match opts.ocr {
-        KordocOcrMode::Off => {}
+        KordocOcrMode::Off => args.push("--no-ocr".into()),
         KordocOcrMode::Auto => args.push("--ocr".into()),
         KordocOcrMode::Force => args.push("--ocr-force".into()),
     }
@@ -324,9 +337,8 @@ pub(super) fn call_kordoc_sync(
     }
 
     debug!(
-        "kordoc: {} {:?}",
-        cli_path.display(),
-        args.iter().map(|a| a.to_string_lossy()).collect::<Vec<_>>()
+        "kordoc parse: OCR {:?}, formula {}",
+        opts.ocr, opts.formula_ocr
     );
 
     let out = run_kordoc_process(

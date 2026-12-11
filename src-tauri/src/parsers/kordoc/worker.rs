@@ -187,7 +187,7 @@ impl WorkerPool {
 
 /// `node <cli> parse-worker` 를 띄우고 ready 신호를 받는다.
 pub(super) fn spawn_worker(node: &Path, cli: &Path) -> Result<ParseWorker, WorkerError> {
-    let mut cmd = std::process::Command::new(node);
+    let mut cmd = super::process::node_command(node);
     cmd.arg(cli.to_string_lossy().as_ref())
         .arg("parse-worker")
         .stdin(Stdio::piped())

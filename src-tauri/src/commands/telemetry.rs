@@ -6,7 +6,7 @@
 //!
 //! 프라이버시:
 //!   - 문서 내용, 검색어 절대 전송 안 함
-//!   - 파일 경로는 %USERPROFILE% → ~ 마스킹
+//!   - 원문·경로·사용자 입력은 로컬에만 남기고 외부에는 정해진 분류만 보낸다
 //!   - 설정 error_reporting_enabled=false 면 전송 안 함 (프론트에서 pre-check)
 //!
 //! 토큰 노출 리스크:
@@ -53,18 +53,6 @@ pub struct ErrorReport {
 #[cfg(feature = "online")]
 fn app_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
-}
-
-/// 경로 내 사용자 디렉토리를 ~ 로 치환
-#[cfg(feature = "online")]
-fn anonymize(text: &str) -> String {
-    let home = dirs::home_dir()
-        .map(|p| p.to_string_lossy().to_string())
-        .unwrap_or_default();
-    if home.is_empty() {
-        return text.to_string();
-    }
-    text.replace(&home, "~")
 }
 
 /// Telegram 에 POST. 블로킹 호출 (ureq).
@@ -125,7 +113,10 @@ pub async fn report_error(
         return Ok(());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let msg = format_report(&payload);
+        let msg = format_report(&ErrorReport {
+            source: "frontend".into(),
+            ..payload
+        });
         send_to_telegram(&msg)
     })
     .await
@@ -134,47 +125,61 @@ pub async fn report_error(
 
 #[cfg(feature = "online")]
 fn format_report(r: &ErrorReport) -> String {
-    use std::fmt::Write;
-    let mut out = String::new();
-    let _ = writeln!(
-        out,
-        "<b>🐛 [{v}] {src}</b>\n<b>{title}</b>",
-        v = app_version(),
-        src = r.source,
-        title = html_escape(&r.title),
-    );
-    let _ = writeln!(
-        out,
-        "\n<pre>{}</pre>",
-        html_escape(&anonymize(truncate(&r.message, 1500)))
-    );
-    if !r.context.is_empty() {
-        let _ = writeln!(out, "\n<b>Context</b>");
-        for (k, v) in &r.context {
-            let _ = writeln!(
-                out,
-                "• <code>{}</code>: {}",
-                html_escape(k),
-                html_escape(&anonymize(truncate(v, 200))),
-            );
+    // 오류 본문과 스택에는 검색어나 문서 내용, 절대 경로가 들어간다.
+    // 로컬 원문을 잘라 보내지 않고, 실시간·이전 세션 모두 같은 분류만 보낸다.
+    let source = match r.source.as_str() {
+        "panic" => "panic",
+        "crash-log" => "crash-log",
+        "backend" => "backend",
+        _ => "frontend",
+    };
+    let kind = [
+        "index out of bounds",
+        "bad length of hexstring",
+        "failed to parse",
+        "stack overflow",
+        "out of memory",
+        "assertion failed",
+        "Failed to initialize database",
+        "Failed to load ONNX Runtime",
+        "TypeError",
+        "ReferenceError",
+        "RangeError",
+        "SyntaxError",
+        "unhandledrejection",
+    ]
+    .into_iter()
+    .find(|k| {
+        r.message.contains(k)
+            || r.title.contains(k)
+            || r.context.get("kind").is_some_and(|v| v == k)
+    })
+    .unwrap_or("other");
+    // panic hook이 만든 Rust 소스 파일명과 줄 번호만 허용한다.
+    let mut site = "";
+    if source == "panic" {
+        if let Some(location) = r.title.strip_prefix("PANIC at ") {
+            let leaf = location.rsplit(['/', '\\']).next().unwrap_or("");
+            if let Some((file, line)) = leaf.split_once(".rs:") {
+                if !file.is_empty()
+                    && file.len() <= 80
+                    && file.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                    && line.parse::<u32>().is_ok()
+                {
+                    site = leaf;
+                }
+            }
         }
     }
-    let _ = writeln!(
-        out,
-        "\n<i>os={}, arch={}</i>",
+    format!(
+        "<b>🐛 [{}] {source}</b>\n{kind} {site}\n<i>os={}, arch={}</i>",
+        app_version(),
         std::env::consts::OS,
         std::env::consts::ARCH,
-    );
-    out
+    )
 }
 
-#[cfg(feature = "online")]
-fn html_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-}
-
+#[cfg(not(feature = "online"))]
 fn truncate(s: &str, max: usize) -> &str {
     if s.len() <= max {
         s
@@ -332,4 +337,29 @@ pub fn spawn_flush_pending_crash_logs(app_data_dir: PathBuf) {
             }
         }
     });
+}
+
+#[cfg(all(test, feature = "online"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remote_reports_exclude_document_paths_and_payloads() {
+        for source in ["panic", "crash-log", "frontend", "비공개 문구"] {
+            let report = ErrorReport {
+                source: source.into(),
+                title: r"PANIC at C:\Users\Private\parser.rs:11".into(),
+                message: "index out of bounds | BREADCRUMB stage=parse_file path=~/비공개 문구.pdf\n비공개 문구".into(),
+                context: [("location".into(), "비공개 문구".into())].into(),
+            };
+            let text = format_report(&report);
+            assert!(
+                !text.contains("비공개") && !text.contains("Private") && !text.contains("path=")
+            );
+            assert!(text.contains("index out of bounds"));
+            if source == "panic" {
+                assert!(text.contains("parser.rs:11"));
+            }
+        }
+    }
 }

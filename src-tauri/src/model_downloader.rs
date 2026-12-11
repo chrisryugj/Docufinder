@@ -127,7 +127,7 @@ const MAX_FILE_SIZE: u64 = 600 * 1024 * 1024; // 600MB 상한
 /// 내부망 EDR(ZombieZERO 등) 이 "실행 중 외부 바이너리 다운로드" 를 dropper 로 오탐해 프로세스를
 /// 격리한다. 이 스위치는 그 마지막 네트워크 시도까지 원천 봉쇄한다. 호출부는 반환된 Err 를
 /// graceful 처리(기능만 비활성, 앱은 계속 부팅)하므로 부작용이 없다.
-fn offline_mode() -> bool {
+pub(crate) fn offline_mode() -> bool {
     matches!(
         std::env::var("DOCUFINDER_OFFLINE").ok().as_deref(),
         Some("1") | Some("true") | Some("TRUE")

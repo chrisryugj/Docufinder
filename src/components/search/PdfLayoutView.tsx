@@ -312,6 +312,7 @@ export const PdfLayoutView = memo(function PdfLayoutView({
       <div
         ref={scrollRef}
         onDoubleClick={onClose ? onDoubleClick : undefined}
+        tabIndex={0}
         className="flex-1 overflow-auto px-4 py-3"
         style={{ backgroundColor: "var(--color-bg-tertiary)", overscrollBehavior: "contain" }}
       >
