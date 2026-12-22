@@ -85,6 +85,7 @@ fn render_svg_oneshot(
             &args,
             KORDOC_TIMEOUT_SECS,
             &path.display().to_string(),
+            None,
         )?;
 
         if !out.status.success() {

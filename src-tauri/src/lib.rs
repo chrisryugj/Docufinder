@@ -21,6 +21,7 @@ mod shutdown; // 종료 절차 (벡터 워커 정리, DB 정리)
 mod startup; // setup 단계 초기화 (로깅, 모델 준비, 백그라운드 작업, 트레이)
 mod tokenizer; // 한국어 형태소 분석 (Phase 5)
 mod utils; // 유틸리티 (idle_detector, disk_info)
+mod window_place; // 작업 표시줄에 가려진 창 옮기기 (이슈 #56)
 
 #[cfg(test)]
 mod perf_bench; // 성능 계측 하니스 (릴리스 미포함, cargo test --release perf_)
@@ -654,6 +655,8 @@ pub fn run() {
                 if show_on_load_flag.load(Ordering::Relaxed) {
                     // 일반 시작: Finished 이벤트에서 창 표시 (검정화면 방지)
                     if matches!(event, tauri::webview::PageLoadEvent::Finished) {
+                        #[cfg(windows)]
+                        window_place::keep_visible(&window.as_ref().window());
                         let _ = window.show();
                         let _ = window.set_focus();
                         tracing::info!("[PERF] Window shown after page load");
@@ -669,6 +672,10 @@ pub fn run() {
             match event {
                 tauri::WindowEvent::Focused(focused) if window.label() == "main" => {
                     global_hotkey::set_main_focused(*focused);
+                    #[cfg(windows)]
+                    if *focused {
+                        window_place::keep_visible(window);
+                    }
                 }
                 tauri::WindowEvent::CloseRequested { api, .. } => {
                     let app_data_dir = window

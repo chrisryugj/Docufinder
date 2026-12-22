@@ -408,6 +408,15 @@ fn kordoc_response_v473_blocks_shape_parses() {
     assert_eq!(resp.metadata.unwrap().page_mode.as_deref(), Some("layout"));
 }
 
+/// 섹션 근사(section)와 쪽 정보가 없는 응답에는 "페이지 N" 을 달지 않는다.
+#[test]
+fn page_hints_follow_the_page_mode() {
+    assert!(has_pages(Some("layout")));
+    assert!(has_pages(Some("reflow")));
+    assert!(!has_pages(Some("section")));
+    assert!(!has_pages(None));
+}
+
 /// 실문서 폴더를 파싱해 파일별 본문 글자 수·지문·시간을 찍는다. kordoc 버전·경로(상주 워커 대
 /// 1회성 실행, 이미지 끄기) 사이에 색인 본문이 같은지와 속도를 비교할 때 쓴다.
 /// `KORDOC_E2E_DIR=<폴더> [KORDOC_CLI_PATH=<cli.js>] cargo test --lib kordoc_corpus_e2e -- --ignored --nocapture`

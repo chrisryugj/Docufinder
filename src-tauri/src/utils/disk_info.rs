@@ -178,7 +178,7 @@ pub struct DiskSettings {
 impl DiskSettings {
     /// 디스크 유형에 따른 기본 설정
     pub fn for_disk_type(disk_type: DiskType) -> Self {
-        match disk_type {
+        let mut settings = match disk_type {
             DiskType::Ssd => Self {
                 throttle_ms: 0,
                 parallel_threads: recommended_parser_threads(),
@@ -187,7 +187,10 @@ impl DiskSettings {
                 throttle_ms: 10,     // HDD 부하 최소화 (50ms → 10ms)
                 parallel_threads: 2, // 약간의 병렬 허용
             },
-        }
+        };
+        let limit = super::intensity::current().max_parsers();
+        settings.parallel_threads = settings.parallel_threads.min(limit);
+        settings
     }
 }
 

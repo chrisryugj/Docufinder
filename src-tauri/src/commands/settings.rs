@@ -830,6 +830,8 @@ pub async fn update_settings(
 
     // 전역 formula OCR 토글 — kordoc 사이드카 호출 시 --formula-ocr 플래그 전파용
     crate::parsers::kordoc::set_formula_ocr_enabled(settings.formula_ocr_enabled);
+    // 인덱싱 강도: 문서를 읽는 프로세스 수·우선순위·OCR 스레드 (이슈 #56)
+    crate::utils::intensity::set(settings.indexing_intensity.clone());
 
     // 클라우드/네트워크 본문 인덱싱 스킵 토글 동기화 (parse_file 진입에서 즉시 반영)
     crate::utils::cloud_detect::set_skip_enabled(settings.skip_cloud_body_indexing);

@@ -3,7 +3,9 @@
 use super::{
     KordocOcrMode, KordocOptions, KORDOC_FORMULA_TIMEOUT_SECS, KORDOC_TIMEOUT_SECS, NODE_BIN,
 };
+use crate::commands::settings::IndexingIntensity;
 use crate::parsers::ParseError;
+use crate::utils::intensity;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Mutex;
@@ -99,11 +101,14 @@ pub(super) struct KordocOutput {
 /// (파이프 블록 방지) → try_wait 폴링 타임아웃까지의 프로세스 안전장치를 모든
 /// kordoc 서브커맨드가 공유한다 (std::process::Child는 Drop에서 kill하지 않으므로
 /// 타임아웃 시 명시적 child.kill() 호출 필수).
+///
+/// `indexing` 은 인덱싱용 실행의 강도. 미리보기처럼 사용자가 기다리는 실행은 None 으로 제한 없이 돈다.
 pub(super) fn run_kordoc_process(
     cli_path: &Path,
     args: &[std::ffi::OsString],
     timeout_secs: u64,
     file_display: &str,
+    indexing: Option<&IndexingIntensity>,
 ) -> Result<KordocOutput, ParseError> {
     use std::io::Read;
     use std::sync::mpsc;
@@ -119,6 +124,9 @@ pub(super) fn run_kordoc_process(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    if let Some(i) = indexing {
+        intensity::limit_ocr(&mut cmd, i);
+    }
 
     #[cfg(windows)]
     {
@@ -132,6 +140,9 @@ pub(super) fn run_kordoc_process(
 
     // 이슈 #33: 앱 종료/크래시 시 이 node 자식이 고아로 남지 않도록 Job Object 에 묶는다.
     crate::utils::process_job::track_child(&child);
+    if let Some(i) = indexing {
+        intensity::lower_child_priority(&child, i);
+    }
 
     let timeout = Duration::from_secs(timeout_secs);
 
@@ -255,7 +266,7 @@ fn kordoc_version(cli_path: &Path) -> Option<(u32, u32, u32)> {
         return None;
     }
     // 잠근 채로 잰다 — 색인 스레드들이 한꺼번에 --version 을 띄우지 않게
-    let version = run_kordoc_process(cli_path, &["--version".into()], 15, "version")
+    let version = run_kordoc_process(cli_path, &["--version".into()], 15, "version", None)
         .ok()
         .filter(|out| out.status.success())
         .and_then(|out| parse_version(&String::from_utf8_lossy(&out.stdout)));
@@ -322,6 +333,8 @@ pub(super) fn call_kordoc_sync(
     } else {
         KORDOC_TIMEOUT_SECS
     };
+    let indexing = (!interactive).then(intensity::current);
+    let timeout_secs = timeout_secs * indexing.as_ref().map_or(1, |i| i.timeout_scale()) as u64;
 
     if supports_lean_parse(cli_path) {
         if let Some(result) =
@@ -346,6 +359,7 @@ pub(super) fn call_kordoc_sync(
         &args,
         timeout_secs,
         &file_path.display().to_string(),
+        indexing.as_ref(),
     )?;
 
     if !out.status.success() {

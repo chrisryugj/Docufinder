@@ -121,6 +121,9 @@ export function SystemTab({ settings, onChange, setError, onClose, onClearData, 
               onChange={(value) => onChange("indexing_intensity", value as Settings["indexing_intensity"])}
               placeholder="강도 선택"
             />
+            <p className="text-2xs mt-1 leading-snug" style={{ color: "var(--color-text-muted)" }}>
+              문서 읽기·OCR·의미 검색 색인의 CPU 사용량 · 백그라운드는 한 개씩, 다른 프로그램이 쉴 때 읽음
+            </p>
           </div>
           <div>
             <label className="block text-sm font-medium mb-1" style={{ color: "var(--color-text-secondary)" }}>

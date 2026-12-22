@@ -125,10 +125,14 @@ impl OcrEngine {
             )));
         }
 
-        // ort 세션 생성 (embedder/mod.rs 패턴)
-        let num_threads = std::thread::available_parallelism()
-            .map(|n| n.get().clamp(2, 4))
-            .unwrap_or(2);
+        // ort 세션 생성 (embedder/mod.rs 패턴). 인덱싱 강도가 백그라운드면 한 스레드로 만든다.
+        // 쉬는 스레드가 일감을 기다리며 CPU 를 돌리지 않게 스핀을 끈다 (이슈 #56, 인식 결과는 같다)
+        let num_threads = match crate::utils::intensity::current() {
+            crate::commands::settings::IndexingIntensity::Background => 1,
+            _ => std::thread::available_parallelism()
+                .map(|n| n.get().clamp(2, 4))
+                .unwrap_or(2),
+        };
 
         // 단계별 로그 — 환경에 따라 ONNX 세션 빌드(= ONNX Runtime 동적 라이브러리 로드) 에서
         // 멈추는 사례가 있어(이슈 #35), 어느 단계에서 걸렸는지 로그만으로 판별되게 한다.
@@ -142,6 +146,8 @@ impl OcrEngine {
             .map_err(|e| OcrError::ModelLoad(e.to_string()))?
             .with_intra_threads(num_threads)
             .map_err(|e| OcrError::ModelLoad(e.to_string()))?
+            .with_intra_op_spinning(false)
+            .map_err(|e| OcrError::ModelLoad(e.to_string()))?
             .commit_from_file(&det_path)
             .map_err(|e| OcrError::ModelLoad(format!("Detection session: {}", e)))?;
 
@@ -154,6 +160,8 @@ impl OcrEngine {
             .with_optimization_level(ort::session::builder::GraphOptimizationLevel::Level3)
             .map_err(|e| OcrError::ModelLoad(e.to_string()))?
             .with_intra_threads(num_threads)
+            .map_err(|e| OcrError::ModelLoad(e.to_string()))?
+            .with_intra_op_spinning(false)
             .map_err(|e| OcrError::ModelLoad(e.to_string()))?
             .commit_from_file(&rec_path)
             .map_err(|e| OcrError::ModelLoad(format!("Recognition session: {}", e)))?;
@@ -201,6 +209,7 @@ impl OcrEngine {
                 b.with_optimization_level(ort::session::builder::GraphOptimizationLevel::Level3)
             })
             .and_then(|b| b.with_intra_threads(num_threads))
+            .and_then(|b| b.with_intra_op_spinning(false))
             .and_then(|b| b.commit_from_file(&layout_path));
         match build {
             Ok(s) => {

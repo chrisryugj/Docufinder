@@ -1,6 +1,6 @@
 [package]
 name = "docufinder"
-version = "3.8.19"
+version = "3.8.20"
 description = "로컬 문서 검색 앱 - HWPX, Office, PDF 지원"
 authors = ["Chris"]
 edition = "2021"
@@ -116,6 +116,10 @@ dirs = "6"  # 크래시 로그 저장 경로
 rayon = "1.10"
 crossbeam-channel = "0.5"
 tauri-plugin-drag = "2.1.1"
+
+# 백그라운드 인덱싱 프로세스의 우선순위 (setpriority)
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"

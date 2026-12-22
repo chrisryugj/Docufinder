@@ -12,7 +12,9 @@
 
 use super::process::which_node;
 use super::{find_kordoc_cli, KordocOcrMode, KordocOptions};
+use crate::commands::settings::IndexingIntensity;
 use crate::parsers::ParseError;
+use crate::utils::intensity;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Stdio};
@@ -41,6 +43,8 @@ pub(super) struct ParseWorker {
     resp_rx: Receiver<String>,
     next_id: u64,
     served: u32,
+    /// 이 워커를 띄울 때의 인덱싱 강도 (우선순위·OCR 스레드 수는 띄울 때 정해진다)
+    intensity: IndexingIntensity,
 }
 
 impl ParseWorker {
@@ -73,13 +77,14 @@ pub(super) struct WorkerPool {
     state: Mutex<PoolState>,
     freed: Condvar,
     max: usize,
+    intensity: fn() -> IndexingIntensity,
 }
 
 /// 앱 전역 풀
-pub(super) static PARSE_POOL: WorkerPool = WorkerPool::new(MAX_WORKERS);
+pub(super) static PARSE_POOL: WorkerPool = WorkerPool::new(MAX_WORKERS, intensity::current);
 
 impl WorkerPool {
-    pub(super) const fn new(max: usize) -> Self {
+    const fn new(max: usize, intensity: fn() -> IndexingIntensity) -> Self {
         Self {
             state: Mutex::new(PoolState {
                 idle: Vec::new(),
@@ -90,6 +95,7 @@ impl WorkerPool {
             }),
             freed: Condvar::new(),
             max,
+            intensity,
         }
     }
 
@@ -107,21 +113,31 @@ impl WorkerPool {
     fn checkout(
         &'static self,
         wait: bool,
-        spawn: impl Fn() -> Result<ParseWorker, WorkerError>,
+        spawn: impl Fn(&IndexingIntensity) -> Result<ParseWorker, WorkerError>,
     ) -> Option<ParseWorker> {
         let mut state = self.lock()?;
         loop {
             if state.disabled {
                 return None;
             }
+            // 기다리는 동안 설정이 바뀔 수 있어 매번 읽는다
+            let intensity = (self.intensity)();
             if let Some(worker) = state.idle.pop() {
-                return Some(worker);
+                if worker.intensity == intensity {
+                    return Some(worker);
+                }
+                // 강도를 바꾸기 전에 띄운 워커
+                state.live -= 1;
+                drop(state);
+                worker.kill();
+                state = self.lock()?;
+                continue;
             }
-            if state.live < self.max {
+            if state.live < self.max.min(intensity.max_parsers()) {
                 state.live += 1;
                 self.start_reaper(&mut state);
                 drop(state);
-                return match spawn() {
+                return match spawn(&intensity) {
                     Ok(worker) => Some(worker),
                     Err(e) => {
                         warn!("kordoc parse-worker 시작 실패, 이번 실행은 1회성 실행으로: {e:?}");
@@ -148,7 +164,7 @@ impl WorkerPool {
             return;
         };
         state.last_used = Some(Instant::now());
-        if reusable && !state.disabled {
+        if reusable && !state.disabled && worker.intensity == (self.intensity)() {
             state.idle.push(worker);
             drop(state);
         } else {
@@ -186,13 +202,18 @@ impl WorkerPool {
 }
 
 /// `node <cli> parse-worker` 를 띄우고 ready 신호를 받는다.
-pub(super) fn spawn_worker(node: &Path, cli: &Path) -> Result<ParseWorker, WorkerError> {
+pub(super) fn spawn_worker(
+    node: &Path,
+    cli: &Path,
+    intensity: &IndexingIntensity,
+) -> Result<ParseWorker, WorkerError> {
     let mut cmd = super::process::node_command(node);
     cmd.arg(cli.to_string_lossy().as_ref())
         .arg("parse-worker")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
+    intensity::limit_ocr(&mut cmd, intensity);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -204,6 +225,7 @@ pub(super) fn spawn_worker(node: &Path, cli: &Path) -> Result<ParseWorker, Worke
         .map_err(|e| WorkerError::Broken(format!("parse 워커 시작 실패: {e}")))?;
     // 이슈 #33: 앱 종료/크래시 시 고아 방지
     crate::utils::process_job::track_child(&child);
+    intensity::lower_child_priority(&child, intensity);
 
     let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         let _ = child.kill();
@@ -234,10 +256,11 @@ pub(super) fn spawn_worker(node: &Path, cli: &Path) -> Result<ParseWorker, Worke
         resp_rx: rx,
         next_id: 1,
         served: 0,
+        intensity: intensity.clone(),
     };
     // ready 줄을 기다린다. 모듈을 불러오며 찍힌 잡음 줄은 건너뛴다(한 줄에 풀을 통째로 끄지 않게).
     // 구버전 kordoc 은 parse-worker 를 파일 경로로 받아 곧바로 에러 종료한다 → 채널이 닫혀 즉시 실패.
-    let deadline = Instant::now() + READY_TIMEOUT;
+    let deadline = Instant::now() + READY_TIMEOUT * intensity.timeout_scale();
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
         let line = match worker.resp_rx.recv_timeout(remaining) {
@@ -363,15 +386,19 @@ pub(super) fn pool_disabled() -> bool {
 }
 
 /// 풀의 워커로 파싱한다. `None` = 워커를 쓰지 못했으니 1회성 실행으로 진행.
-/// `interactive`(미리보기)는 워커가 모두 바쁘면 기다리지 않는다.
+/// `interactive`(미리보기)는 워커가 모두 바쁘거나 우선순위가 낮으면 쓰지 않는다.
 pub(super) fn parse_via_pool(
     file_path: &Path,
     opts: &KordocOptions,
     timeout_secs: u64,
     interactive: bool,
 ) -> Option<Result<String, ParseError>> {
+    // 백그라운드 강도의 워커는 우선순위가 낮다. 사용자가 기다리는 미리보기는 1회성 실행으로 보통 우선순위에서 읽는다.
+    if interactive && intensity::current() == IndexingIntensity::Background {
+        return None;
+    }
     let (node, cli): (PathBuf, PathBuf) = (which_node()?, find_kordoc_cli()?);
-    let mut worker = PARSE_POOL.checkout(!interactive, || spawn_worker(&node, &cli))?;
+    let mut worker = PARSE_POOL.checkout(!interactive, |i| spawn_worker(&node, &cli, i))?;
 
     let file_owned = crate::utils::network_path::simplify(file_path);
     let file_str = file_owned.to_string_lossy().to_string();
@@ -409,7 +436,9 @@ pub(super) fn parse_via_pool(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    const BALANCED: IndexingIntensity = IndexingIntensity::Balanced;
 
     /// 프로토콜을 흉내 내는 가짜 parse-worker. 파일 이름으로 동작을 고른다.
     const FAKE_WORKER: &str = r#"
@@ -451,7 +480,7 @@ for await (const line of rl) {
         let Some((_d, node, cli)) = setup(FAKE_WORKER) else {
             return;
         };
-        let mut w = spawn_worker(&node, &cli).expect("spawn");
+        let mut w = spawn_worker(&node, &cli, &BALANCED).expect("spawn");
         let opts = KordocOptions::default();
         let (json, rss) = run_request(&mut w, "a.hwpx", &opts, Duration::from_secs(10)).unwrap();
         assert!(json.contains("본문 a.hwpx"), "{json}");
@@ -471,7 +500,7 @@ for await (const line of rl) {
         let Some((_d, node, cli)) = setup(FAKE_WORKER) else {
             return;
         };
-        let mut w = spawn_worker(&node, &cli).expect("spawn");
+        let mut w = spawn_worker(&node, &cli, &BALANCED).expect("spawn");
         let (json, _) = run_request(
             &mut w,
             "noise.hwp",
@@ -492,7 +521,7 @@ for await (const line of rl) {
             return;
         };
         let opts = KordocOptions::default();
-        let mut w = spawn_worker(&node, &cli).expect("spawn");
+        let mut w = spawn_worker(&node, &cli, &BALANCED).expect("spawn");
         let err = run_request(&mut w, "bad.hwp", &opts, Duration::from_secs(10)).unwrap_err();
         assert!(
             matches!(err, WorkerError::Broken(ref m) if m.contains("file 필수")),
@@ -508,7 +537,7 @@ for await (const line of rl) {
         let Some((_d, node, cli)) = setup(FAKE_WORKER) else {
             return;
         };
-        let mut w = spawn_worker(&node, &cli).expect("spawn");
+        let mut w = spawn_worker(&node, &cli, &BALANCED).expect("spawn");
         let err = run_request(
             &mut w,
             "slow.hwp",
@@ -528,7 +557,7 @@ for await (const line of rl) {
         let Some((_d, node, cli)) = setup(&noisy) else {
             return;
         };
-        let mut w = spawn_worker(&node, &cli).expect("잡음 뒤 ready 를 받아야 함");
+        let mut w = spawn_worker(&node, &cli, &BALANCED).expect("잡음 뒤 ready 를 받아야 함");
         let (json, _) = run_request(
             &mut w,
             "a.hwpx",
@@ -547,7 +576,7 @@ for await (const line of rl) {
         };
         // ready 타임아웃(30초)이 아니라 프로세스 종료로 실패해야 한다. 시간이 아닌 사유로 가른다:
         // 부하 걸린 윈도우 러너는 node 기동만 10초를 넘긴 적이 있다(v3.8.10 배포 CI)
-        match spawn_worker(&node, &cli) {
+        match spawn_worker(&node, &cli, &BALANCED) {
             Err(WorkerError::Broken(msg)) => assert!(msg.contains("준비 전에 종료"), "{msg}"),
             other => panic!("종료로 실패해야 함: {:?}", other.map(|_| ())),
         }
@@ -558,11 +587,11 @@ for await (const line of rl) {
         let Some((_d, node, cli)) = setup(FAKE_WORKER) else {
             return;
         };
-        let pool: &'static WorkerPool = Box::leak(Box::new(WorkerPool::new(1)));
+        let pool: &'static WorkerPool = Box::leak(Box::new(WorkerPool::new(1, || BALANCED)));
         let spawned = AtomicUsize::new(0);
-        let spawn = || {
+        let spawn = |i: &IndexingIntensity| {
             spawned.fetch_add(1, Ordering::SeqCst);
-            spawn_worker(&node, &cli)
+            spawn_worker(&node, &cli, i)
         };
 
         let mut w = pool.checkout(true, spawn).expect("first worker");
@@ -591,9 +620,9 @@ for await (const line of rl) {
 
     #[test]
     fn pool_disables_after_spawn_failure() {
-        let pool: &'static WorkerPool = Box::leak(Box::new(WorkerPool::new(2)));
+        let pool: &'static WorkerPool = Box::leak(Box::new(WorkerPool::new(2, || BALANCED)));
         let spawned = AtomicUsize::new(0);
-        let spawn = || {
+        let spawn = |_: &IndexingIntensity| {
             spawned.fetch_add(1, Ordering::SeqCst);
             Err(WorkerError::Broken("no parse-worker".to_string()))
         };
@@ -605,5 +634,51 @@ for await (const line of rl) {
             "한 번 실패하면 다시 띄우지 않는다"
         );
         assert!(pool.is_disabled(), "1회성 실행이 --no-images 를 빼는 근거");
+    }
+
+    /// 인덱싱 도중 강도를 바꾸면(이슈 #56) 먼저 띄운 워커는 하던 문서만 마치고 내려가고,
+    /// 그 뒤로는 새 강도로 띄운 워커가 정해진 수만큼만 돈다.
+    #[test]
+    fn intensity_change_replaces_workers_and_limits_count() {
+        static BACKGROUND: AtomicBool = AtomicBool::new(false);
+        let Some((_d, node, cli)) = setup(FAKE_WORKER) else {
+            return;
+        };
+        let pool: &'static WorkerPool = Box::leak(Box::new(WorkerPool::new(3, || {
+            if BACKGROUND.load(Ordering::SeqCst) {
+                IndexingIntensity::Background
+            } else {
+                BALANCED
+            }
+        })));
+        let spawn = |i: &IndexingIntensity| spawn_worker(&node, &cli, i);
+        let pid = |w: &ParseWorker| w.child.id();
+
+        let (busy1, busy2) = (
+            pool.checkout(false, spawn).unwrap(),
+            pool.checkout(false, spawn).unwrap(),
+        );
+        let idle = pool.checkout(false, spawn).unwrap();
+        let old = [pid(&busy1), pid(&busy2), pid(&idle)];
+        pool.checkin(idle, true);
+
+        BACKGROUND.store(true, Ordering::SeqCst);
+        // 쉬던 워커는 쓰지 않고, 일하는 워커가 남아 있는 동안 새로 띄우지 않는다
+        assert!(pool.checkout(false, spawn).is_none());
+        pool.checkin(busy1, true);
+        assert!(pool.checkout(false, spawn).is_none());
+        pool.checkin(busy2, true);
+        let low = pool.checkout(false, spawn).expect("새 강도의 워커");
+        assert_eq!(low.intensity, IndexingIntensity::Background);
+        assert!(!old.contains(&pid(&low)));
+        assert!(
+            pool.checkout(false, spawn).is_none(),
+            "백그라운드는 한 번에 한 문서"
+        );
+        let low_pid = pid(&low);
+        pool.checkin(low, true);
+        let again = pool.checkout(false, spawn).unwrap();
+        assert_eq!(pid(&again), low_pid, "강도가 같으면 다시 쓴다");
+        pool.checkin(again, false);
     }
 }

@@ -172,6 +172,12 @@ fn text_layer_garbled(pages: &[KordocPageQuality]) -> bool {
     })
 }
 
+/// 블록의 쪽 번호를 "페이지 N" 으로 보여도 되는 방식인지. `reflow` 는 조판 정보가 없는 HWP·HWPX(프로그램이
+/// 만든 결재 문서 등)에서 엔진이 줄을 다시 짜서 얻은 쪽으로, 레이아웃 미리보기가 그리는 쪽과 같다.
+fn has_pages(page_mode: Option<&str>) -> bool {
+    matches!(page_mode, Some("layout" | "reflow"))
+}
+
 /// kordoc 페이지 품질 신호 (필요 필드만 역직렬화)
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -192,7 +198,8 @@ struct KordocMetadata {
     author: Option<String>,
     created_at: Option<String>,
     page_count: Option<usize>,
-    /// "layout"(실제 페이지 경계) | "section"(섹션 근사) — kordoc v4.7.3+ (#66).
+    /// "layout"(실제 페이지 경계) | "reflow"(줄을 다시 짜서 얻은 쪽, v4.26.4+) | "section"(섹션 근사).
+    /// kordoc v4.7.3+ (#66).
     /// 구버전 응답엔 없음 → 페이지 매핑 스킵.
     page_mode: Option<String>,
 }
@@ -374,10 +381,10 @@ pub fn parse_with_options(path: &Path, opts: KordocOptions) -> Result<ParsedDocu
 
     let mut chunks = chunk_text(&content, DEFAULT_CHUNK_SIZE, DEFAULT_CHUNK_OVERLAP);
 
-    // 실제 페이지 매핑 (#66, kordoc v4.7.3+) — pageMode="layout"(한컴 저장본·PDF·COM)일 때만
+    // 실제 페이지 매핑 (#66, kordoc v4.7.3+): 쪽 번호가 있는 방식(has_pages)일 때만
     // 블록 IR 의 쪽 번호를 content 오프셋에 사영해 청크에 "페이지 N" 힌트를 단다.
     // 섹션 근사(section)·구버전 응답은 종전대로 페이지 없음 (content/인덱스는 불변).
-    if meta.page_mode.as_deref() == Some("layout") && !resp.blocks.is_empty() {
+    if has_pages(meta.page_mode.as_deref()) && !resp.blocks.is_empty() {
         annotate_chunk_pages(&mut chunks, &content, &resp.blocks);
     }
 
@@ -470,7 +477,7 @@ pub fn probe_runtime() -> Result<String, String> {
             "문서 변환기 실행 파일(node.exe)이 설치 폴더에 없습니다. 재설치가 필요합니다. {PROBE_HINT}"
         ));
     }
-    let out = run_kordoc_process(&cli, &["--version".into()], 15, "probe")
+    let out = run_kordoc_process(&cli, &["--version".into()], 15, "probe", None)
         .map_err(|e| probe_spawn_error_message(&e.to_string()))?;
     if !out.status.success() {
         let snippet = stderr_snippet(&String::from_utf8_lossy(&out.stderr));

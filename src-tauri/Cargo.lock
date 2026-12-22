@@ -1414,7 +1414,7 @@ dependencies = [
 
 [[package]]
 name = "docufinder"
-version = "3.8.19"
+version = "3.8.20"
 dependencies = [
  "base64 0.22.1",
  "calamine",
@@ -1426,6 +1426,7 @@ dependencies = [
  "flate2",
  "ignore",
  "image",
+ "libc",
  "lindera",
  "lopdf",
  "mail-parser",

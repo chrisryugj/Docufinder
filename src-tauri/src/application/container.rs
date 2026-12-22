@@ -166,6 +166,8 @@ impl AppContainer {
         let cached_settings = settings::get_settings_sync(app_data_dir);
         // 전역 수식 OCR 토글 초기화 — kordoc 사이드카 호출 시 --formula-ocr 전파용
         crate::parsers::kordoc::set_formula_ocr_enabled(cached_settings.formula_ocr_enabled);
+        // 인덱싱 강도 초기화: 문서를 읽는 프로세스 수·우선순위·OCR 스레드
+        crate::utils::intensity::set(cached_settings.indexing_intensity.clone());
         // 클라우드/네트워크 본문 인덱싱 스킵 토글 초기화
         crate::utils::cloud_detect::set_skip_enabled(cached_settings.skip_cloud_body_indexing);
         // 시스템 폴더 추가 허용 토글 초기화 — validate_watch_path 우회 분기에 사용
