@@ -215,6 +215,53 @@ fn nested_table_leaves_no_tags() {
 }
 
 #[test]
+fn text_after_nested_table_keeps_cell_rules() {
+    // 안쪽 표 뒤에 남은 셀도 HTML 규칙으로 읽는다: 별표는 글자, 꺾쇠는 엔티티다.
+    let md = "<table><tr><td><table><tr><td>안</td></tr></table></td><td>합계**</td></tr>\
+              <tr><td>&lt;신설&gt; \\$5</td></tr></table>뒤 **굵게**";
+    let out = html_tables_to_text(md);
+    assert_eq!(out, "\n안\n합계**\n<신설> $5\n뒤 굵게", "출력: {out:?}");
+}
+
+#[test]
+fn escapes_and_emphasis_marks_restored_to_text() {
+    // 표창 계획서의 실제 줄. 스니펫에 역슬래시와 별표가 보이고 "9~10월" 구절이 맞지 않았다.
+    assert_eq!(
+        html_tables_to_text(r"표창시기 : **’26. 9\~10월(예정)**"),
+        "표창시기 : ’26. 9~10월(예정)"
+    );
+    assert_eq!(
+        html_tables_to_text(r"\* 단가\* ORACLE\_HOME \$5 [별표4\](제2조) a \| b"),
+        "* 단가* ORACLE_HOME $5 [별표4](제2조) a | b"
+    );
+    assert_eq!(
+        html_tables_to_text(r"~~삭제~~ ***강조*** *기울임*"),
+        "삭제 강조 기울임"
+    );
+}
+
+#[test]
+fn escaped_marks_are_not_read_as_markup() {
+    // 이스케이프를 먼저 풀면 본문에 적힌 글자가 표지나 태그로 읽혀 지워진다.
+    assert_eq!(html_tables_to_text(r"\*\*주의\*\*"), "**주의**");
+    assert_eq!(
+        html_tables_to_text(r"태그 \<br> 와 \<table> 는 글자다"),
+        "태그 <br> 와 <table> 는 글자다"
+    );
+    // 글자 역슬래시(`\\`) 뒤의 태그는 태그다.
+    assert_eq!(html_tables_to_text(r"C:\\<br>D:\\"), r"C:\ D:\");
+}
+
+#[test]
+fn math_keeps_backslashes() {
+    let md = r"수열 $\left\{a_n\right\}$ 의 값 9\~10 $$x\,y\\z$$ 끝\*";
+    assert_eq!(
+        html_tables_to_text(md),
+        r"수열 $\left\{a_n\right\}$ 의 값 9~10 $$x\,y\\z$$ 끝*"
+    );
+}
+
+#[test]
 fn empty_cells_skipped() {
     let md = "<table><tr><td></td><td>값</td><td>   </td></tr></table>";
     let out = html_tables_to_text(md);

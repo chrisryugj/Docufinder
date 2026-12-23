@@ -4,7 +4,7 @@ import { startDrag } from "@crabnebula/tauri-plugin-drag";
 import { ExternalLink, ChevronDown, ClipboardCopy, FolderOpen, Search, AlertTriangle } from "lucide-react";
 import type { SearchResult } from "../../types/search";
 import { HighlightedText } from "./HighlightedText";
-import { buildPreviewContext, buildExpandedContext, stripHtmlTags } from "../../utils/searchTextUtils";
+import { buildPreviewContext, buildExpandedContext, cleanIndexedText } from "../../utils/searchTextUtils";
 import { PathBreadcrumb } from "./PathBreadcrumb";
 import { HighlightedFilename } from "./HighlightedFilename";
 import { RelevanceDots } from "./RelevanceDots";
@@ -137,9 +137,9 @@ export const SearchResultItem = memo(function SearchResultItem({
     const cleanSnippet = result.snippet?.replace(/\[\[HL\]\]/g, '').replace(/\[\[\/HL\]\]/g, '');
     const rawFullText = cleanSnippet || result.content_preview;
     const clean = {
-      snippet: result.snippet ? stripHtmlTags(result.snippet) : undefined,
-      preview: stripHtmlTags(result.content_preview),
-      fullText: stripHtmlTags(rawFullText),
+      snippet: result.snippet ? cleanIndexedText(result.snippet, result.file_name) : undefined,
+      preview: cleanIndexedText(result.content_preview, result.file_name),
+      fullText: cleanIndexedText(rawFullText, result.file_name),
     };
     const expandedView = isExpanded
       ? buildExpandedContext(clean.fullText, result.highlight_ranges, clean.snippet)

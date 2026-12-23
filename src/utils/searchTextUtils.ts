@@ -42,6 +42,18 @@ export function stripHtmlTags(text: string): string {
     .replace(/\s{2,}/g, " ");
 }
 
+/** kordoc 이 마크다운으로 바꾼 본문을 색인하는 형식 (parsers/mod.rs 의 kordoc_formats) */
+const KORDOC_FILE = /\.(?:hwpx?|hml|docx|pdf)$/i;
+
+/**
+ * 색인된 본문을 화면용 글로. 3.8.20 까지 색인한 문서에는 마크다운 이스케이프가 "9\~10월"·"ORACLE\_HOME" 처럼 남아 있어 표시할 때 뺀다.
+ * 역슬래시 두 개는 공유 폴더 경로(\\서버)일 수 있어 그대로 둔다.
+ */
+export function cleanIndexedText(text: string, fileName: string): string {
+  const plain = stripHtmlTags(text);
+  return KORDOC_FILE.test(fileName) ? plain.replace(/\\\\|\\(?!\[\[\/?HL\]\])([~*_[\]<>&|$`#])/g, (all, mark?: string) => mark ?? all) : plain;
+}
+
 /**
  * 경로 꼬리 우선 축약 — "…\상위\말단폴더" 형태로 뒤(말단)부터 채운다.
  * 한 줄 표시에서 끝 생략(truncate)이 정작 중요한 말단 폴더명을 잘라먹는 문제 방지.

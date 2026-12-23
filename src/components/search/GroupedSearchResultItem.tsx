@@ -7,7 +7,7 @@ import { Tooltip } from "../ui/Tooltip";
 import { HighlightedText } from "./HighlightedText";
 import { HighlightedFilename } from "./HighlightedFilename";
 import { RelevanceDots } from "./RelevanceDots";
-import { buildPreviewContext, stripHtmlTags } from "../../utils/searchTextUtils";
+import { buildPreviewContext, cleanIndexedText } from "../../utils/searchTextUtils";
 import { PathBreadcrumb } from "./PathBreadcrumb";
 import { useContextMenu, ResultContextMenu } from "./ResultContextMenu";
 import { MatchDensityBar } from "./MatchDensityBar";
@@ -84,8 +84,8 @@ export const GroupedSearchResultItem = memo(function GroupedSearchResultItem({
   // (displayChunks 는 slice 라 매 렌더 새 배열이므로 dep 으로 못 씀).
   const chunkPreviews = useMemo(
     () => (isExpanded ? group.chunks : group.chunks.slice(0, defaultCount)).map((chunk) => {
-      const cleanSnippet = chunk.snippet ? stripHtmlTags(chunk.snippet) : undefined;
-      const cleanPreview = stripHtmlTags(chunk.content_preview);
+      const cleanSnippet = chunk.snippet ? cleanIndexedText(chunk.snippet, group.file_name) : undefined;
+      const cleanPreview = cleanIndexedText(chunk.content_preview, group.file_name);
       const effectiveFullText = cleanSnippet || cleanPreview;
       return buildPreviewContext({
         previewText: cleanPreview,
@@ -95,7 +95,7 @@ export const GroupedSearchResultItem = memo(function GroupedSearchResultItem({
         query: searchQuery,
       });
     }),
-    [group.chunks, isExpanded, searchQuery]
+    [group.chunks, group.file_name, isExpanded, searchQuery]
   );
   const isSingleMatch = group.total_matches === 1;
 
