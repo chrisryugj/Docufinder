@@ -1414,7 +1414,7 @@ dependencies = [
 
 [[package]]
 name = "docufinder"
-version = "3.8.22"
+version = "3.8.23"
 dependencies = [
  "base64 0.22.1",
  "calamine",
