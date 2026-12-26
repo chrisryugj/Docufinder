@@ -178,13 +178,25 @@ fn escaped_entities_in_cell_decoded() {
 
 #[test]
 fn script_tags_removed_without_splitting_words() {
-    // kordoc v4.16.2+ 는 위·아래첨자를 <sup>·<sub> 로 낸다. 표 안팎 모두 태그만 지워
-    // 종전 색인 글("m2")과 같게 둔다.
+    // kordoc v4.16.2+ 는 위·아래첨자를 <sup>·<sub> 로 낸다. 표 안팎 모두 태그만 지운다("m2").
     let md = "면적 m<sup>2</sup> 이상\n<table><tr><td>10<sup>4</sup> m<sup>2</sup></td><td>H<sub>2</sub>O</td></tr></table>";
     let out = html_tables_to_text(md);
     assert!(out.starts_with("면적 m2 이상"), "본문 첨자: {out:?}");
-    assert!(out.contains("104 m2 H2O"), "표 안 첨자: {out:?}");
+    assert!(out.contains("m2 H2O"), "표 안 첨자: {out:?}");
     assert!(!out.contains("<su"), "태그 잔존: {out:?}");
+}
+
+#[test]
+fn script_tags_between_digits_become_a_space() {
+    // 태그만 지우면 "1,172" 와 "50%" 가 없는 수 "1,17250%" 로 색인된다.
+    let md = "국비 1,172<sup>50%</sup> 10<sup>-3</sup> 1<sup>2</sup>3 4<sub>5</sub><sup>6</sup> 제3<sup>주1)</sup>항\n\
+              <table><tr><td>10<sup>4</sup> m<sup>2</sup></td></tr></table>";
+    let out = html_tables_to_text(md);
+    assert!(
+        out.starts_with("국비 1,172 50% 10 -3 1 2 3 4 5 6 제3주1)항"),
+        "본문: {out:?}"
+    );
+    assert!(out.contains("10 4 m2"), "표 안: {out:?}");
 }
 
 #[test]

@@ -129,10 +129,11 @@ pub(super) fn parse_iso_timestamp(s: &str) -> Option<i64> {
 /// - `<table>` 안(HTML): 별표도 글자 그대로다. 행은 줄바꿈, 셀은 공백으로 직렬화하고 엔티티를 푼다.
 ///
 /// 밑줄 태그(`<u>`, kordoc v4.7.0+)·첨자 태그(`<sup>`·`<sub>`, v4.16.2+)는 낱말 중간에도 열리고 닫히므로
-/// 공백이 아니라 삭제한다. 공백을 넣으면 단어가 쪼개진다("m<sup>2</sup>" → "m2").
+/// 공백이 아니라 삭제한다. 공백을 넣으면 단어가 쪼개진다("m<sup>2</sup>" → "m2"). 숫자 사이의 첨자만 띄운다.
 /// 미리보기 패널은 `get_markdown` 원본(HTML 표·밑줄 유지)을 쓰므로 GFM 렌더에는 영향이 없다.
 pub(super) fn html_tables_to_text(md: &str) -> String {
     use std::sync::OnceLock;
+    let md = &space_digit_scripts(md);
     static TABLE_TAG_RE: OnceLock<regex::Regex> = OnceLock::new();
     let table_tag_re =
         TABLE_TAG_RE.get_or_init(|| regex::Regex::new(r"(?i)<(/?)table\b[^>]*>").unwrap());
@@ -167,6 +168,18 @@ pub(super) fn html_tables_to_text(md: &str) -> String {
         gfm_to_text(rest)
     });
     out
+}
+
+/// 숫자와 숫자 사이에서 열리거나 닫히는 첨자 태그 앞에 공백을 넣는다. 태그만 지우면 "1,172<sup>50%</sup>" 가
+/// 없는 수 "1,17250%" 로 색인된다.
+fn space_digit_scripts(md: &str) -> String {
+    use std::sync::OnceLock;
+    static RE: OnceLock<regex::Regex> = OnceLock::new();
+    let re =
+        RE.get_or_init(|| regex::Regex::new(r"(?i)([0-9])((?:</?su[bp]>)+[-+−]?[0-9])").unwrap());
+    // 한 자리 첨자는 앞뒤 태그가 그 숫자를 함께 쓰므로("1<sup>2</sup>3") 두 번 훑는다.
+    let once = re.replace_all(md, "$1 $2");
+    re.replace_all(&once, "$1 $2").into_owned()
 }
 
 /// 표 밖 마크다운. 앞에서부터 한 번에 읽어, 이스케이프한 기호를 표지나 태그로 다시 읽지 않는다.
